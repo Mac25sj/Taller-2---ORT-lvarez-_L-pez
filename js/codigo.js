@@ -165,33 +165,22 @@ function Navegar(evt) {
     ObtenerCategorias();
     if (localStorage.getItem("habilitarAgregar") === "true") {
       AgregarPeliculas.style.display = "block";
+        limitarFechaHoy();
     }
   }
 
   Menu.close();
 }
 
-function CargarMapa() {
-  setTimeout(function () {
-    CrearMapa();
-  }, 500);
+function limitarFechaHoy() {
+  const hoy = new Date();
+  const hoyISO = hoy.toISOString().split("T")[0]; 
+  document.querySelector("#dtFechaVista").setAttribute("max", hoyISO);
 }
 
-var map = null;
-function CrearMapa() {
-  if (map != null) {
-    map.remove();
-    document.getElementById("map").innerHTML = "";
-  }
 
-  map = L.map("map").setView([-34.89480439153896, -56.167349062197914], 4);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: "&copy; OpenStreetMap",
-  }).addTo(map);
-}
 
-// continuar salir a buscar los usuarios por pais y ponerle los pines
+
 
 function OcultarPantallas() {
   Home.style.display = "none";
@@ -445,9 +434,6 @@ async function MostrarPeliculas() {
   
   
   
-  
-  
-  
 
   }
     
@@ -499,4 +485,126 @@ async function MostrarPeliculas() {
         resultado.mensaje || "Intenta nuevamente",
       );
     }
+}
+
+
+// Punto 9  Mapas.
+
+function CargarMapa() {
+  setTimeout(function () {
+    CrearMapa();
+
+    setTimeout(function () {
+      CargarUsuariosPorPais();
+    }, 300);
+  }, 500);
+}
+
+var map = null;
+function CrearMapa() {
+  if (map != null) {
+    map.remove();
+    document.getElementById("map").innerHTML = "";
+  }
+
+  map = L.map("map").setView([-34.89480439153896, -56.167349062197914], 4);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap",
+  }).addTo(map);
+}
+
+async function CargarUsuariosPorPais() {
+  if (!map) {
+    return;
+  }
+
+  var token = localStorage.getItem("token");
+
+  // Obtener países
+  var respPaises = await fetch(URL_Base + "paises", {
+    method: "GET",
+    headers: { "Content-Type": "application/json" }
+  });
+  var dataPaises = await respPaises.json();
+
+  // Obtener usuarios por país
+  var respUsuarios = await fetch(URL_Base + "usuariosPorPais", {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    }
+  });
+  var dataUsuarios = await respUsuarios.json();
+
+  // Validaciones
+  if (dataPaises.codigo !== 200) {
+    console.error("Error al obtener países:", dataPaises);
+    return;
+  }
+  if (dataUsuarios.codigo === 401) {
+    console.error("No autorizado (token inválido o vencido).");
+    Alertar("Error", "No autorizado", "El token venció o no fue proporcionado");
+    CerrarSesion();
+    return;
+  }
+  if (dataUsuarios.codigo !== 200) {
+    console.error("Error al obtener usuarios por país:", dataUsuarios);
+    return;
+  }
+
+  var paisesUsuarios = [];
+
+  for (var i = 0; i < dataUsuarios.paises.length; i++) {
+    var usuarioPais = dataUsuarios.paises[i];
+    var idBuscado = usuarioPais.id;
+    var paisInfo = null;
+
+    for (var j = 0; j < dataPaises.paises.length; j++) {
+      if (dataPaises.paises[j].id == idBuscado) {
+        paisInfo = dataPaises.paises[j];
+        break;
+      }
+    }
+
+    if (paisInfo) {
+      paisesUsuarios.push({
+        id: idBuscado,
+        nombre: paisInfo.nombre,
+        cantidad: (usuarioPais.cantidadDeUsuarios !== undefined) ? usuarioPais.cantidadDeUsuarios :
+                 (usuarioPais.cantidad !== undefined) ? usuarioPais.cantidad : 0,
+        lat: paisInfo.latitud,
+        lng: paisInfo.longitud
+      });
+    } 
+  }
+
+  paisesUsuarios.sort(function(a, b) {
+    return b.cantidad - a.cantidad;
+  });
+
+  // Top 10
+  var top10 = [];
+  for (var k = 0; k < paisesUsuarios.length && k < 10; k++) {
+    top10.push(paisesUsuarios[k]);
+  }
+
+  if (window._markersLayer) {
+    window._markersLayer.clearLayers();
+  } else {
+    window._markersLayer = L.layerGroup().addTo(map);
+  }
+
+  for (var m = 0; m < top10.length; m++) {
+    var pais = top10[m];
+    if (pais.lat == null || pais.lng == null) {
+      console.warn("Coordenadas inválidas para", pais.nombre);
+      continue;
+    }
+    var marker = L.marker([pais.lat, pais.lng]);
+    marker.bindTooltip(pais.nombre + ": " + pais.cantidad + " usuarios");
+    marker.bindPopup("<strong>" + pais.nombre + "</strong><br/>Usuarios: " + pais.cantidad);
+    marker.addTo(window._markersLayer);
+  }
 }
